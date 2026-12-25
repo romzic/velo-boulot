@@ -80,6 +80,7 @@ Une seule application Dropbox peut servir à Vélo boulot et à Conduite accompa
 1. Dans l'application installée, ouvre **Réglages**, puis touche **Connecter Dropbox** et autorise l'accès.
 2. Si le retour vers l'application échoue, ouvre **Connexion par code** et suis les deux étapes.
 3. L'écran principal affiche ensuite la date de la dernière sauvegarde.
+4. Les réglages affichent l'adresse e-mail du compte connecté. Elle reste sur le téléphone. S'il n'y a que « Connecté », vérifie que `account_info.read` est coché dans l'onglet **Permissions** (Dropbox le coche d'office), puis reconnecte-toi.
 
 Le fichier se trouve dans Dropbox, dans **Applications** (ou **Apps**), puis dans le dossier de ton application.
 

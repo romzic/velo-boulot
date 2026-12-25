@@ -120,6 +120,7 @@ input:not([type="checkbox"], [type="file"]):user-invalid { border: 2px solid var
 
 summary { padding: 0.7rem 0; cursor: pointer; }
 a { color: var(--accent); }
+#compte-dropbox { font-weight: 600; overflow-wrap: anywhere; }
 code { overflow-wrap: anywhere; user-select: all; }
 
 #message {

@@ -173,6 +173,27 @@ async function erreurDe(reponse) {
   return { resume, erreur: new ErreurDropbox(`Erreur Dropbox (${reponse.status})`) };
 }
 
+// Adresse e-mail du compte connecte, gardee sur le telephone pour l'afficher aussi hors ligne.
+// Rangee avec les jetons : elle disparait a la deconnexion et a chaque nouvelle connexion.
+export async function lireCompte() {
+  const jetons = await lireReglage('dropbox');
+  return (jetons && jetons.compte) || '';
+}
+
+// Demande l'adresse une seule fois. Un echec est sans consequence : nouvel essai plus tard.
+export async function retenirCompte() {
+  if (await lireCompte()) return;
+  try {
+    const reponse = await appeler(`${API}/2/users/get_current_account`, {});
+    if (!reponse.ok) return;
+    const { email } = await reponse.json();
+    const jetons = await lireReglage('dropbox');
+    if (jetons && email) await ecrireReglage('dropbox', { ...jetons, compte: email });
+  } catch (erreur) {
+    console.error(erreur);
+  }
+}
+
 // Renvoie null seulement si Dropbox confirme que le fichier n'existe pas.
 async function lireFichier() {
   const reponse = await appeler(`${CONTENU}/2/files/download`, {

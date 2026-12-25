@@ -147,7 +147,9 @@ function afficherDistances() {
 }
 
 async function afficherDropbox() {
-  const [connexion, envoi] = await Promise.all([dropbox.etatConnexion(), db.lireReglage('dernierEnvoi')]);
+  const [connexion, envoi, compte] = await Promise.all([
+    dropbox.etatConnexion(), db.lireReglage('dernierEnvoi'), dropbox.lireCompte(),
+  ]);
   let etat = 'Dropbox n\u2019est pas connect\u00E9.';
   if (!dropbox.estConfigure()) etat = 'Dropbox n\u2019est pas encore configur\u00E9 : suis le guide.';
   else if (connexion === 'expire') etat = 'Dropbox d\u00E9connect\u00E9 : reconnecte-toi dans les r\u00E9glages.';
@@ -160,6 +162,8 @@ async function afficherDropbox() {
       etat = `Sauvegard\u00E9 dans Dropbox le ${afficherDate(dateLocale(moment))} \u00E0 ${heure}.`;
     } else etat = 'Dropbox est connect\u00E9.';
   }
+  $('compte-dropbox').hidden = connexion !== 'oui';
+  $('compte-dropbox').textContent = compte ? `Connect\u00E9 (${compte})` : 'Connect\u00E9';
   $('etat-dropbox').textContent = etat;
   $('etat-envoi').textContent = etat;
   $('etat-envoi').hidden = connexion === 'non';
@@ -408,7 +412,10 @@ async function envoyerDropbox() {
   if (await dropbox.etatConnexion() !== 'oui') return false;
   erreurEnvoi = '';
   try {
-    if (navigator.onLine) await dropbox.envoyer();
+    if (navigator.onLine) {
+      await dropbox.envoyer();
+      await dropbox.retenirCompte();
+    }
   } catch (erreur) {
     console.error(erreur);
     erreurEnvoi = erreur instanceof dropbox.ErreurDropbox ? erreur.message : 'La sauvegarde a \u00E9chou\u00E9';
