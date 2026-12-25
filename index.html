@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#11151b" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-title" content="V&eacute;lo boulot">
+  <title>V&eacute;lo boulot</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icones/icone-192.png">
+  <link rel="apple-touch-icon" href="icones/icone-180.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>V&eacute;lo boulot</h1>
+    <button type="button" id="ouvrir-reglages" class="discret">R&eacute;glages</button>
+  </header>
+
+  <main>
+    <section class="saisie" aria-label="Aujourd&rsquo;hui">
+      <button type="button" id="ajouter" class="principal"></button>
+      <label class="case" id="zone-aller-simple"><input type="checkbox" id="aller-simple-jour"> Aller simple</label>
+      <p id="aide-debut" class="etat" hidden>Tu as d&eacute;j&agrave; une sauvegarde ? Restaure-la dans les r&eacute;glages.</p>
+    </section>
+
+    <section class="carte" aria-labelledby="titre-total">
+      <div class="entete-fenetre">
+        <h2 id="titre-total">Total de l&rsquo;ann&eacute;e</h2>
+        <select id="annee" aria-label="Ann&eacute;e affich&eacute;e"></select>
+      </div>
+      <p class="grand"><span id="total-km"></span> <small>km</small></p>
+      <p class="detail" id="total-jours"></p>
+      <button type="button" id="exporter">Fichier de l&rsquo;ann&eacute;e pour Excel</button>
+    </section>
+
+    <section aria-labelledby="titre-historique">
+      <h2 id="titre-historique">Historique</h2>
+      <button type="button" id="ajouter-jour">Ajouter un jour oubli&eacute;</button>
+      <p id="historique-vide" class="etat">Aucun trajet cette ann&eacute;e.</p>
+      <ul id="historique" class="liste"></ul>
+    </section>
+  </main>
+
+  <dialog id="fenetre-trajet" aria-labelledby="titre-trajet">
+    <form id="form-trajet" method="dialog" autocomplete="off">
+      <h1 id="titre-trajet"></h1>
+      <div class="champ">
+        <label for="date">Date</label>
+        <input id="date" type="date" required data-error="erreur-date">
+        <p id="erreur-date" class="erreur"></p>
+      </div>
+      <label class="case"><input type="checkbox" id="aller-simple"> Aller simple</label>
+      <div class="champ">
+        <label for="km">Km parcourus ce jour-l&agrave;</label>
+        <input id="km" type="text" inputmode="decimal" required maxlength="7" data-error="erreur-km">
+        <p id="erreur-km" class="erreur">Erreur : indique une distance, par exemple 12,5.</p>
+        <p class="aide">Calcul&eacute;s avec la distance valable &agrave; cette date. Tu peux les corriger.</p>
+      </div>
+      <button type="submit" class="principal">Enregistrer</button>
+      <div class="paire">
+        <button type="button" class="fermer">Annuler</button>
+        <button type="button" id="supprimer-trajet" class="danger">Supprimer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="fenetre-reglages" aria-labelledby="titre-reglages">
+    <div class="entete-fenetre">
+      <h1 id="titre-reglages">R&eacute;glages</h1>
+      <button type="button" class="fermer discret">Fermer</button>
+    </div>
+
+    <section>
+      <h2>Distance maison-travail</h2>
+      <ul id="distances" class="liste"></ul>
+      <button type="button" id="ajouter-distance"></button>
+      <p class="aide">Touche une distance pour la corriger.</p>
+    </section>
+
+    <section>
+      <h2>Sauvegarde</h2>
+      <p id="derniere-sauvegarde"></p>
+      <button type="button" id="sauvegarder">Sauvegarder tout</button>
+      <label for="fichier-import" class="bouton">Restaurer une sauvegarde</label>
+      <input type="file" id="fichier-import" class="invisible" accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel,text/plain">
+      <p class="aide">La restauration ajoute ce qui manque et ne remplace rien.</p>
+    </section>
+
+    <p class="aide" id="etat-stockage"></p>
+  </dialog>
+
+  <dialog id="fenetre-distance" aria-labelledby="titre-distance">
+    <form id="form-distance" method="dialog" autocomplete="off">
+      <h1 id="titre-distance"></h1>
+      <div class="champ">
+        <label for="km-aller">Distance d&rsquo;un aller (km)</label>
+        <input id="km-aller" type="text" inputmode="decimal" required maxlength="7" data-error="erreur-km-aller" autofocus>
+        <p id="erreur-km-aller" class="erreur">Erreur : indique une distance, par exemple 12,5.</p>
+      </div>
+      <div class="champ" id="zone-depuis">
+        <label for="depuis">&Agrave; partir du</label>
+        <input id="depuis" type="date" required data-error="erreur-depuis">
+        <p id="erreur-depuis" class="erreur"></p>
+      </div>
+      <button type="submit" class="principal">Enregistrer</button>
+      <div class="paire">
+        <button type="button" class="fermer">Annuler</button>
+        <button type="button" id="supprimer-distance" class="danger">Supprimer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="fenetre-question" aria-labelledby="titre-question" aria-describedby="detail-question">
+    <form method="dialog">
+      <h1 id="titre-question"></h1>
+      <p id="detail-question"></p>
+      <div class="paire">
+        <button id="refuser" value="non" autofocus></button>
+        <button id="accepter" value="oui"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="message" role="status" popover="manual"></div>
+</body>
+</html>
