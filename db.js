@@ -68,6 +68,10 @@ export function ecrireReglage(cle, valeur) {
   return transaction(['reglages'], 'readwrite', (tx) => attendre(tx.objectStore('reglages').put(valeur, cle)));
 }
 
+export function supprimerReglage(cle) {
+  return transaction(['reglages'], 'readwrite', (tx) => attendre(tx.objectStore('reglages').delete(cle)));
+}
+
 // Remplace une ligne (ancienneCle) par une autre, qui peut avoir une cle differente.
 // Sans ancienneCle, c'est un ajout. Une cle deja prise provoque une erreur : rien n'est ecrase.
 export function enregistrer(magasin, ancienneCle, ligne) {

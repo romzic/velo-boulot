@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <meta name="color-scheme" content="light dark">
@@ -28,6 +28,7 @@
       <button type="button" id="ajouter" class="principal"></button>
       <label class="case" id="zone-aller-simple"><input type="checkbox" id="aller-simple-jour"> Aller simple</label>
       <p id="aide-debut" class="etat" hidden>Tu as d&eacute;j&agrave; une sauvegarde ? Restaure-la dans les r&eacute;glages.</p>
+      <p id="etat-envoi" class="etat" hidden></p>
     </section>
 
     <section class="carte" aria-labelledby="titre-total">
@@ -85,7 +86,26 @@
     </section>
 
     <section>
-      <h2>Sauvegarde</h2>
+      <h2>Sauvegarde automatique (Dropbox)</h2>
+      <p id="etat-dropbox"></p>
+      <button type="button" id="deconnecter">D&eacute;connecter Dropbox</button>
+      <div id="connexion">
+        <button type="button" id="connecter">Connecter Dropbox</button>
+        <details id="connexion-code">
+          <summary>Connexion par code (si le bouton ne marche pas)</summary>
+          <p>1. <a id="lien-code" target="_blank" rel="noopener">Ouvre la page Dropbox</a>, autorise l&rsquo;application et copie le code.</p>
+          <form id="form-code" method="dialog">
+            <label for="code">2. Colle le code ici</label>
+            <input id="code" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false">
+            <button type="submit">Valider le code</button>
+          </form>
+        </details>
+      </div>
+      <p class="aide" id="aide-retour">Adresse de retour &agrave; d&eacute;clarer dans Dropbox : <code id="adresse-retour"></code></p>
+    </section>
+
+    <section>
+      <h2>Sauvegarde manuelle</h2>
       <p id="derniere-sauvegarde"></p>
       <button type="button" id="sauvegarder">Sauvegarder tout</button>
       <label for="fichier-import" class="bouton">Restaurer une sauvegarde</label>

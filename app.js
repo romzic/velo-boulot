@@ -1,6 +1,7 @@
 // Ecrans et actions de l'application.
 
 import * as db from './db.js';
+import * as dropbox from './dropbox.js';
 import { genererCsv, analyserCsv, decoder } from './csv.js';
 import {
   afficherDate, afficherJour, afficherKm, dateLocale, kmPrevus, lireKm, totalKm, trajetsACorriger,
@@ -19,6 +20,7 @@ let jourAffiche = dateLocale();
 let trajetOuvert = null;
 let distanceOuverte = null;
 let kmAutomatiques = true;
+let erreurEnvoi = '';
 
 // --- Messages ---
 
@@ -41,7 +43,8 @@ function essayer(action) {
       await action(evenement);
     } catch (erreur) {
       console.error(erreur);
-      afficherMessage('L\u2019op\u00E9ration a \u00E9chou\u00E9, r\u00E9essaie.');
+      afficherMessage(erreur instanceof dropbox.ErreurDropbox
+        ? `${erreur.message}.` : 'L\u2019op\u00E9ration a \u00E9chou\u00E9, r\u00E9essaie.');
     }
   };
 }
@@ -67,10 +70,17 @@ async function recharger() {
   afficherJournee();
   afficherAnnee();
   afficherDistances();
+  await afficherDropbox();
   const sauvegarde = await db.lireReglage('derniereSauvegarde');
   $('derniere-sauvegarde').textContent = sauvegarde
-    ? `Derni\u00E8re sauvegarde : ${afficherDate(dateLocale(new Date(sauvegarde)))}`
-    : 'Aucune sauvegarde pour l\u2019instant.';
+    ? `Dernier fichier cr\u00E9\u00E9 : ${afficherDate(dateLocale(new Date(sauvegarde)))}`
+    : 'Aucun fichier cr\u00E9\u00E9 pour l\u2019instant.';
+}
+
+// A appeler apres chaque ajout, modification ou suppression.
+async function apresChangement() {
+  await recharger();
+  envoyerDropbox();
 }
 
 function trajetDuJour() {
@@ -136,6 +146,28 @@ function afficherDistances() {
   $('ajouter-distance').textContent = distances.length ? 'Ma distance a chang\u00E9' : 'R\u00E9gler ma distance';
 }
 
+async function afficherDropbox() {
+  const [connexion, envoi] = await Promise.all([dropbox.etatConnexion(), db.lireReglage('dernierEnvoi')]);
+  let etat = 'Dropbox n\u2019est pas connect\u00E9.';
+  if (!dropbox.estConfigure()) etat = 'Dropbox n\u2019est pas encore configur\u00E9 : suis le guide.';
+  else if (connexion === 'expire') etat = 'Dropbox d\u00E9connect\u00E9 : reconnecte-toi dans les r\u00E9glages.';
+  else if (connexion === 'oui') {
+    if (!navigator.onLine) etat = 'Hors ligne : envoi \u00E0 Dropbox d\u00E8s le retour du r\u00E9seau.';
+    else if (erreurEnvoi) etat = `${erreurEnvoi}. Nouvel essai \u00E0 la prochaine ouverture.`;
+    else if (envoi) {
+      const moment = new Date(envoi.moment);
+      const heure = moment.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      etat = `Sauvegard\u00E9 dans Dropbox le ${afficherDate(dateLocale(moment))} \u00E0 ${heure}.`;
+    } else etat = 'Dropbox est connect\u00E9.';
+  }
+  $('etat-dropbox').textContent = etat;
+  $('etat-envoi').textContent = etat;
+  $('etat-envoi').hidden = connexion === 'non';
+  $('deconnecter').hidden = connexion !== 'oui';
+  $('connexion').hidden = connexion === 'oui' || !dropbox.estConfigure();
+  $('aide-retour').hidden = connexion === 'oui';
+}
+
 // --- Formulaires ---
 
 // Relie chaque message d'erreur a son champ pour les lecteurs d'ecran.
@@ -191,7 +223,7 @@ async function noterAujourdhui() {
   }
   $('aller-simple-jour').checked = false;
   anneeAffichee = date.slice(0, 4);
-  await recharger();
+  await apresChangement();
   afficherMessage(`Bravo, ${afficherKm(km)} km not\u00E9s !`);
   demanderStockagePersistant();
 }
@@ -232,7 +264,7 @@ async function enregistrerTrajet() {
   });
   $('fenetre-trajet').close();
   anneeAffichee = date.slice(0, 4);
-  await recharger();
+  await apresChangement();
   afficherMessage(trajetOuvert ? 'Trajet modifi\u00E9.' : 'Trajet ajout\u00E9.');
 }
 
@@ -248,7 +280,7 @@ async function supprimerTrajet() {
   if (!accord) return;
   await db.supprimer('trajets', date);
   $('fenetre-trajet').close();
-  await recharger();
+  await apresChangement();
   afficherMessage('Trajet supprim\u00E9.');
 }
 
@@ -303,7 +335,7 @@ async function supprimerDistance() {
 // Propose de corriger les trajets deja notes que le changement concerne.
 async function apresDistance(anciennes, message) {
   $('fenetre-distance').close();
-  await recharger();
+  await apresChangement();
   const aCorriger = trajetsACorriger(trajets, anciennes, distances);
   if (aCorriger.length) {
     const nombre = aCorriger.length > 1 ? `${aCorriger.length} trajets d\u00E9j\u00E0 not\u00E9s` : '1 trajet d\u00E9j\u00E0 not\u00E9';
@@ -315,7 +347,7 @@ async function apresDistance(anciennes, message) {
     });
     if (accord) {
       await db.mettreAJourTrajets(aCorriger);
-      await recharger();
+      await apresChangement();
     }
   }
   afficherMessage(message);
@@ -363,10 +395,40 @@ async function restaurer() {
   const lus = analyserCsv(decoder(await fichier.arrayBuffer()));
   champ.value = '';
   const ajoutes = await db.importer(lus.trajets, lus.distances);
-  await recharger();
+  await apresChangement();
   let bilan = `Trajets ajout\u00E9s : ${ajoutes}. D\u00E9j\u00E0 pr\u00E9sents : ${lus.trajets.length - ajoutes}.`;
   if (lus.erreurs.length) bilan += ` Lignes illisibles : ${lus.erreurs.slice(0, 5).join(', ')}${lus.erreurs.length > 5 ? '\u2026' : ''}.`;
   afficherMessage(bilan);
+}
+
+// --- Dropbox ---
+
+// Renvoie true si la sauvegarde est a jour. L'erreur eventuelle est affichee dans l'etat.
+async function envoyerDropbox() {
+  if (await dropbox.etatConnexion() !== 'oui') return false;
+  erreurEnvoi = '';
+  try {
+    if (navigator.onLine) await dropbox.envoyer();
+  } catch (erreur) {
+    console.error(erreur);
+    erreurEnvoi = erreur instanceof dropbox.ErreurDropbox ? erreur.message : 'La sauvegarde a \u00E9chou\u00E9';
+  }
+  await recharger();
+  return navigator.onLine && !erreurEnvoi;
+}
+
+async function apresConnexion() {
+  await recharger();
+  const reussi = await envoyerDropbox();
+  afficherMessage(reussi ? 'Dropbox est connect\u00E9 et la sauvegarde est faite.' : 'Dropbox est connect\u00E9, mais la sauvegarde a \u00E9chou\u00E9.');
+}
+
+async function validerCode(evenement) {
+  evenement.preventDefault();
+  await dropbox.validerCodeManuel($('code').value.trim());
+  $('code').value = '';
+  $('connexion-code').open = false;
+  await apresConnexion();
 }
 
 async function demanderStockagePersistant() {
@@ -409,20 +471,39 @@ function brancher() {
   $('sauvegarder').addEventListener('click', essayer(sauvegarder));
   $('fichier-import').addEventListener('change', essayer(restaurer));
 
+  $('connecter').addEventListener('click', essayer(dropbox.ouvrirConnexion));
+  $('connexion-code').addEventListener('toggle', essayer(async () => {
+    if ($('connexion-code').open) $('lien-code').href = await dropbox.preparerCodeManuel();
+  }));
+  $('form-code').addEventListener('submit', essayer(validerCode));
+  $('deconnecter').addEventListener('click', essayer(async () => {
+    await dropbox.deconnecter();
+    await recharger();
+    afficherMessage('Dropbox d\u00E9connect\u00E9. Tes trajets restent sur ce t\u00E9l\u00E9phone.');
+  }));
+
   // L'application peut rester ouverte d'un jour a l'autre : le bouton doit suivre la date.
   document.addEventListener('visibilitychange', essayer(async () => {
-    if (document.visibilityState !== 'visible' || jourAffiche === dateLocale()) return;
-    jourAffiche = dateLocale();
-    anneeAffichee = jourAffiche.slice(0, 4);
-    await recharger();
+    if (document.visibilityState !== 'visible') return;
+    if (jourAffiche !== dateLocale()) {
+      jourAffiche = dateLocale();
+      anneeAffichee = jourAffiche.slice(0, 4);
+      await recharger();
+    }
+    await envoyerDropbox();
   }));
+  addEventListener('online', essayer(envoyerDropbox));
+  addEventListener('offline', essayer(afficherDropbox));
 }
 
 async function demarrer() {
   brancher();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+  $('adresse-retour').textContent = dropbox.adresseRetour;
   demanderStockagePersistant();
   await recharger();
+  if (await dropbox.terminerConnexion()) await apresConnexion();
+  else await envoyerDropbox();
 }
 
 essayer(demarrer)();

@@ -1,6 +1,6 @@
 # Vélo boulot
 
-Petite application pour noter les trajets domicile-travail à vélo. Elle s'installe sur le téléphone, fonctionne hors ligne et garde les trajets sur l'appareil.
+Petite application pour noter les trajets domicile-travail à vélo. Elle s'installe sur le téléphone, fonctionne hors ligne et garde les trajets sur l'appareil. Une sauvegarde automatique dans Dropbox est possible.
 
 Ce dépôt ne contient que le code, jamais la distance ni les trajets.
 
@@ -23,7 +23,7 @@ Avec un compte GitHub gratuit, le dépôt doit être public.
 2. Ouvre le menu **⋮**, puis **Installer l'application** ou **Ajouter à l'écran d'accueil** (le nom varie selon la version).
 3. Confirme, puis ouvre l'application depuis son icône.
 
-Les trajets sont rangés dans Brave : effacer les données du site ou désinstaller Brave les efface aussi. Pense à sauvegarder.
+Les trajets sont rangés dans Brave : effacer les données du site ou désinstaller Brave les efface aussi. Connecte Dropbox ou pense à sauvegarder.
 
 ### iPhone (Safari)
 
@@ -46,12 +46,55 @@ Les trajets sont rangés dans Brave : effacer les données du site ou désinstal
 
 Pour une simple erreur de saisie, touche la distance dans la liste et corrige-la.
 
-## 4. Fichiers
+## 4. Sauvegarde automatique dans Dropbox
+
+Une fois Dropbox connecté, le fichier `velo-boulot.csv` est réécrit après chaque changement. Hors ligne, l'envoi se fait au retour du réseau, si l'application est ouverte, ou à la prochaine ouverture.
+
+### Créer l'application Dropbox (une seule fois)
+
+Une seule application Dropbox peut servir à Vélo boulot et à Conduite accompagnée : les fichiers ont des noms différents. Si tu l'as déjà créée, passe directement à l'étape 5.
+
+1. Ouvre la [console Dropbox](https://www.dropbox.com/developers/apps), connecte-toi, puis touche **Create app**.
+2. Choisis **Scoped access**, puis **App folder**.
+3. Donne un nom, par exemple `trajets-` suivi d'un mot à toi (il doit être unique), puis **Create app**.
+4. Dans l'onglet **Permissions**, coche `files.metadata.read`, `files.content.read` et `files.content.write`, puis enregistre **avant** de connecter le téléphone.
+5. Dans l'onglet **Settings**, sous **Redirect URIs**, ajoute exactement cette adresse, avec le `/` final :
+
+   ```
+   https://romzic.github.io/velo-boulot/
+   ```
+
+   Pour l'appli conduite, ajoute aussi `https://romzic.github.io/conduite-accompagnee/`.
+6. Si **Allow public clients** apparaît, laisse-le sur **Allow**.
+7. Copie l'**App key**. N'utilise jamais l'**App secret**.
+
+### Mettre la clé dans l'application
+
+1. Ouvre [config.js](https://github.com/romzic/velo-boulot/edit/main/config.js) sur GitHub.
+2. Colle l'App key entre les deux apostrophes : `CLE_DROPBOX = 'ta_cle';`
+3. Touche **Commit changes**.
+4. Attends quelques minutes, puis ouvre l'application, ferme-la complètement et rouvre-la.
+
+### Connecter le téléphone
+
+1. Dans l'application installée, ouvre **Réglages**, puis touche **Connecter Dropbox** et autorise l'accès.
+2. Si le retour vers l'application échoue, ouvre **Connexion par code** et suis les deux étapes.
+3. L'écran principal affiche ensuite la date de la dernière sauvegarde.
+
+Le fichier se trouve dans Dropbox, dans **Applications** (ou **Apps**), puis dans le dossier de ton application.
+
+### À savoir
+
+- **Nouveau téléphone** : connecte-le au même Dropbox. Il récupère d'abord les trajets et les distances, et n'écrase jamais la sauvegarde.
+- L'application est prévue pour **un seul téléphone à la fois**, ce n'est pas une synchronisation entre plusieurs.
+- Ne modifie pas le fichier dans Dropbox : l'application le réécrit. Pour travailler dans Excel, fais-en une copie.
+
+## 5. Fichiers
 
 - **Fichier de l'année pour Excel** crée `velo-boulot_2026.csv`, à ouvrir directement dans Excel : une ligne par jour (date, trajet, km), puis le total.
 - **Sauvegarder tout** (dans les réglages) crée un fichier avec toutes les années et les distances. Range-le hors du téléphone.
 - **Restaurer une sauvegarde** ajoute les jours absents et ne remplace rien. Les lignes qui commencent par `#` sont des commentaires, ignorés.
 
-## 5. Modifier l'application
+## 6. Modifier l'application
 
-Après tout changement de fichier, augmente `VERSION` au début de `sw.js`. Le téléphone reçoit la nouvelle version en ouvrant l'application deux fois. Les trajets sont conservés.
+Après tout changement de fichier (sauf `config.js`), augmente `VERSION` au début de `sw.js`. Le téléphone reçoit la nouvelle version en ouvrant l'application deux fois. Les trajets sont conservés.
