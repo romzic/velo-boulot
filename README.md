@@ -1,6 +1,6 @@
 # Vélo boulot
 
-Petite application pour noter les trajets domicile-travail à vélo. Elle s'installe sur le téléphone, fonctionne hors ligne et garde les trajets sur l'appareil. Une sauvegarde automatique dans Dropbox est possible.
+Petite application pour noter les trajets domicile-travail à vélo. Elle s'installe sur le téléphone, fonctionne hors ligne et garde les trajets sur l'appareil. Dropbox est facultatif : il synchronise plusieurs appareils et sert de sauvegarde.
 
 Ce dépôt ne contient que le code, jamais la distance ni les trajets.
 
@@ -46,9 +46,11 @@ Les trajets sont rangés dans Brave : effacer les données du site ou désinstal
 
 Pour une simple erreur de saisie, touche la distance dans la liste et corrige-la.
 
-## 4. Sauvegarde automatique dans Dropbox
+## 4. Synchronisation avec Dropbox
 
-Une fois Dropbox connecté, le fichier `velo-boulot.csv` est réécrit après chaque changement. Hors ligne, l'envoi se fait au retour du réseau, si l'application est ouverte, ou à la prochaine ouverture.
+Une fois connectés au même compte Dropbox, tes appareils (téléphones, ordinateur) partagent les mêmes trajets et les mêmes distances.
+
+L'application synchronise à l'ouverture, quand tu y reviens, après chaque saisie et au retour du réseau. Elle ne fait rien quand elle est fermée. Une page déjà affichée sur l'autre appareil ne se met pas à jour toute seule : quitte-la et reviens, ou touche **Réglages**, puis **Synchroniser maintenant**.
 
 ### Créer l'application Dropbox (une seule fois)
 
@@ -75,20 +77,23 @@ Une seule application Dropbox peut servir à Vélo boulot et à Conduite accompa
 3. Touche **Commit changes**.
 4. Attends quelques minutes, puis ouvre l'application, ferme-la complètement et rouvre-la.
 
-### Connecter le téléphone
+### Connecter chaque appareil
 
 1. Dans l'application installée, ouvre **Réglages**, puis touche **Connecter Dropbox** et autorise l'accès.
 2. Si le retour vers l'application échoue, ouvre **Connexion par code** et suis les deux étapes.
-3. L'écran principal affiche ensuite la date de la dernière sauvegarde.
-4. Les réglages affichent l'adresse e-mail du compte connecté. Elle reste sur le téléphone. S'il n'y a que « Connecté », vérifie que `account_info.read` est coché dans l'onglet **Permissions** (Dropbox le coche d'office), puis reconnecte-toi.
+3. L'écran principal affiche ensuite la date de la dernière synchronisation.
+4. Les réglages affichent l'adresse e-mail du compte connecté. Elle reste sur l'appareil. S'il n'y a que « Connecté », vérifie que `account_info.read` est coché dans l'onglet **Permissions** (Dropbox le coche d'office), puis reconnecte-toi.
 
-Le fichier se trouve dans Dropbox, dans **Applications** (ou **Apps**), puis dans le dossier de ton application.
+Les fichiers se trouvent dans Dropbox, dans **Applications** (ou **Apps**), puis dans le dossier de ton application :
+
+- `velo-boulot.csv` : pour Excel, réécrit à chaque changement. Le modifier ne change rien dans l'application.
+- `velo-boulot-sync.json` : sert à la synchronisation. Ne le modifie pas.
 
 ### À savoir
 
-- **Nouveau téléphone** : connecte-le au même Dropbox. Il récupère d'abord les trajets et les distances, et n'écrase jamais la sauvegarde.
-- L'application est prévue pour **un seul téléphone à la fois**, ce n'est pas une synchronisation entre plusieurs.
-- Ne modifie pas le fichier dans Dropbox : l'application le réécrit. Pour travailler dans Excel, fais-en une copie.
+- Les trajets des appareils sont fusionnés. Si le même jour diffère, la modification la plus récente gagne.
+- Un trajet supprimé sur un appareil l'est aussi sur les autres.
+- Tous les appareils doivent avoir la même version de l'application : après une mise à jour, ouvre-la deux fois sur chacun.
 
 ## 5. Fichiers
 

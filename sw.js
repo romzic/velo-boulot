@@ -1,6 +1,6 @@
 // Fonctionnement hors ligne. Ce fichier ne touche jamais aux trajets (IndexedDB).
 // A chaque modification d'un fichier de l'application, augmente ce numero.
-const VERSION = 3;
+const VERSION = 4;
 
 const PREFIXE = 'velo-boulot-v';
 const CACHE = PREFIXE + VERSION;

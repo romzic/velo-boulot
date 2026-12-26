@@ -1,4 +1,4 @@
-// Stockage local (IndexedDB).
+// Stockage local (IndexedDB) et fusion des donnees entre appareils.
 
 const NOM_BASE = 'velo-boulot';
 // N'augmenter cette version que pour changer la structure, sans jamais supprimer un magasin.
@@ -56,8 +56,9 @@ async function transaction(magasins, mode, action) {
   return resultat;
 }
 
-export function lireTout(magasin) {
-  return transaction([magasin], 'readonly', (tx) => attendre(tx.objectStore(magasin).getAll()));
+export async function lireTout(magasin) {
+  const lignes = await transaction([magasin], 'readonly', (tx) => attendre(tx.objectStore(magasin).getAll()));
+  return lignes.filter((l) => !l.supprime);
 }
 
 export function lireReglage(cle) {
@@ -72,41 +73,107 @@ export function supprimerReglage(cle) {
   return transaction(['reglages'], 'readwrite', (tx) => attendre(tx.objectStore('reglages').delete(cle)));
 }
 
+// --- Modifications ---
+
+// Toujours plus recent que la version precedente, meme si l'horloge de l'appareil retarde.
+function horodatage(ancienne) {
+  return Math.max(Date.now(), ancienne ? ancienne.modifie + 1 : 0);
+}
+
+// La ligne reste en base avec un marqueur, pour que la suppression se propage.
+async function marquerSupprimee(lignes, cle) {
+  const ancienne = await attendre(lignes.get(cle));
+  if (ancienne) await attendre(lignes.put({ ...ancienne, supprime: true, modifie: horodatage(ancienne) }));
+}
+
 // Remplace une ligne (ancienneCle) par une autre, qui peut avoir une cle differente.
 // Sans ancienneCle, c'est un ajout. Une cle deja prise provoque une erreur : rien n'est ecrase.
 export function enregistrer(magasin, ancienneCle, ligne) {
   return transaction([magasin], 'readwrite', async (tx) => {
     const lignes = tx.objectStore(magasin);
-    if (ancienneCle !== null) await attendre(lignes.delete(ancienneCle));
-    await attendre(lignes.add({ ...ligne, modifie: Date.now() }));
+    if (ancienneCle !== null) await marquerSupprimee(lignes, ancienneCle);
+    const presente = await attendre(lignes.get(ligne[lignes.keyPath]));
+    if (presente && !presente.supprime) throw new Error('Cle deja prise');
+    await attendre(lignes.put({ ...ligne, supprime: false, modifie: horodatage(presente) }));
   });
 }
 
 export function supprimer(magasin, cle) {
-  return transaction([magasin], 'readwrite', (tx) => attendre(tx.objectStore(magasin).delete(cle)));
+  return transaction([magasin], 'readwrite', (tx) => marquerSupprimee(tx.objectStore(magasin), cle));
 }
 
 export function mettreAJourTrajets(trajets) {
   return transaction(['trajets'], 'readwrite', async (tx) => {
-    for (const t of trajets) await attendre(tx.objectStore('trajets').put({ ...t, modifie: Date.now() }));
+    for (const t of trajets) await attendre(tx.objectStore('trajets').put({ ...t, modifie: horodatage(t) }));
   });
 }
 
-// Ajoute ce qui manque. Ce qui est deja sur le telephone n'est jamais remplace.
+// Ajoute ce qui manque. Ce qui est deja sur l'appareil n'est jamais remplace.
 export function importer(trajets, distances) {
   return transaction(['trajets', 'distances'], 'readwrite', async (tx) => {
-    const ajouter = async (magasin, cle, lignes) => {
-      const presents = new Set(await attendre(tx.objectStore(magasin).getAllKeys()));
+    const ajouter = async (magasin, nouvelles) => {
+      const lignes = tx.objectStore(magasin);
       let ajoutes = 0;
-      for (const ligne of lignes) {
-        if (presents.has(ligne[cle])) continue;
-        await attendre(tx.objectStore(magasin).add({ ...ligne, modifie: Date.now() }));
-        presents.add(ligne[cle]);
+      for (const ligne of nouvelles) {
+        const presente = await attendre(lignes.get(ligne[lignes.keyPath]));
+        if (presente && !presente.supprime) continue;
+        await attendre(lignes.put({ ...ligne, supprime: false, modifie: horodatage(presente) }));
         ajoutes++;
       }
       return ajoutes;
     };
-    await ajouter('distances', 'depuis', distances);
-    return ajouter('trajets', 'date', trajets);
+    await ajouter('distances', distances);
+    return ajouter('trajets', trajets);
+  });
+}
+
+// --- Fusion ---
+
+const MOTIF_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function ligneValide(l) {
+  return Boolean(l) && Number.isFinite(l.km) && l.km > 0
+    && Number.isFinite(l.modifie) && typeof l.supprime === 'boolean';
+}
+
+// Refuse tout fichier inattendu : mieux vaut une erreur qu'une perte de donnees.
+export function distantValide(d) {
+  return Boolean(d) && d.version === 1 && Array.isArray(d.trajets) && Array.isArray(d.distances)
+    && d.trajets.every((t) => ligneValide(t) && MOTIF_DATE.test(t.date) && typeof t.allerSimple === 'boolean')
+    && d.distances.every((l) => ligneValide(l) && (l.depuis === '' || MOTIF_DATE.test(l.depuis)));
+}
+
+// Les lignes creees avant la synchronisation n'ont pas de marqueur "supprime".
+const canoniques = {
+  trajets: (t) => ({
+    date: t.date, allerSimple: t.allerSimple, km: t.km, modifie: t.modifie, supprime: Boolean(t.supprime),
+  }),
+  distances: (d) => ({ depuis: d.depuis, km: d.km, modifie: d.modifie, supprime: Boolean(d.supprime) }),
+};
+
+// La modification la plus recente gagne. A egalite, le choix est le meme sur tous les appareils.
+function plusRecente(a, b) {
+  if (a.modifie !== b.modifie) return a.modifie > b.modifie ? a : b;
+  return JSON.stringify(a) >= JSON.stringify(b) ? a : b;
+}
+
+// Fusionne les donnees distantes dans la base, sans perdre une saisie faite en meme temps.
+export function fusionnerDansBase(distant) {
+  return transaction(['trajets', 'distances'], 'readwrite', async (tx) => {
+    const resultat = { version: 1 };
+    for (const magasin of ['trajets', 'distances']) {
+      const lignes = tx.objectStore(magasin);
+      const cle = lignes.keyPath;
+      const parCle = new Map((await attendre(lignes.getAll())).map((l) => [l[cle], canoniques[magasin](l)]));
+      for (const l of distant[magasin].map(canoniques[magasin])) {
+        const locale = parCle.get(l[cle]);
+        const gagnante = locale ? plusRecente(locale, l) : l;
+        if (gagnante === locale) continue;
+        parCle.set(l[cle], gagnante);
+        await attendre(lignes.put(gagnante));
+      }
+      resultat[magasin] = [...parCle.values()].sort((a, b) => (a[cle] < b[cle] ? -1 : 1));
+    }
+    return resultat;
   });
 }

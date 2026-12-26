@@ -1,10 +1,12 @@
-// Connexion a Dropbox (OAuth avec PKCE, sans serveur) et sauvegarde automatique.
+// Connexion a Dropbox (OAuth avec PKCE, sans serveur) et synchronisation.
 
 import { CLE_DROPBOX } from './config.js';
-import { lireReglage, ecrireReglage, supprimerReglage, lireTout, importer } from './db.js';
+import { lireReglage, ecrireReglage, supprimerReglage, distantValide, fusionnerDansBase } from './db.js';
 import { genererCsv, analyserCsv, decoder } from './csv.js';
 
-const FICHIER = '/velo-boulot.csv';
+// Noms propres a cette application : le dossier Dropbox peut etre partage avec une autre.
+const FICHIER_SYNC = '/velo-boulot-sync.json';
+const FICHIER_CSV = '/velo-boulot.csv';
 const API = 'https://api.dropboxapi.com';
 const CONTENU = 'https://content.dropboxapi.com';
 
@@ -88,6 +90,7 @@ async function echangerCode(code, verificateur, parametres) {
   const jetons = await demanderJetons({
     grant_type: 'authorization_code', code, code_verifier: verificateur, ...parametres,
   });
+  await ecrireReglage('csvAFaire', true);
   await ecrireReglage('dropbox', {
     renouvellement: jetons.refresh_token,
     acces: jetons.access_token,
@@ -121,6 +124,7 @@ export async function deconnecter() {
   const jetons = await lireReglage('dropbox');
   await supprimerReglage('dropbox');
   await supprimerReglage('dernierEnvoi');
+  await supprimerReglage('derniereSynchro');
   if (!jetons || jetons.expire) return;
   try {
     await fetch(`${API}/2/auth/token/revoke`, {
@@ -195,9 +199,9 @@ export async function retenirCompte() {
 }
 
 // Renvoie null seulement si Dropbox confirme que le fichier n'existe pas.
-async function lireFichier() {
+async function lireFichier(chemin) {
   const reponse = await appeler(`${CONTENU}/2/files/download`, {
-    headers: { 'Dropbox-API-Arg': JSON.stringify({ path: FICHIER }) },
+    headers: { 'Dropbox-API-Arg': JSON.stringify({ path: chemin }) },
   });
   if (!reponse.ok) {
     const { resume, erreur } = await erreurDe(reponse);
@@ -205,15 +209,14 @@ async function lireFichier() {
     throw erreur;
   }
   const { rev } = JSON.parse(reponse.headers.get('Dropbox-API-Result'));
-  return { rev, ...analyserCsv(decoder(await reponse.arrayBuffer())) };
+  return { rev, texte: decoder(await reponse.arrayBuffer()) };
 }
 
-// Renvoie la nouvelle version, ou null si le fichier a change depuis la version connue.
-async function ecrireFichier(contenu, rev) {
-  const mode = rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' };
+// Renvoie la nouvelle version, ou null si un autre appareil a ecrit entre-temps.
+async function ecrireFichier(chemin, contenu, mode) {
   const reponse = await appeler(`${CONTENU}/2/files/upload`, {
     headers: {
-      'Dropbox-API-Arg': JSON.stringify({ path: FICHIER, mode, autorename: false, mute: true }),
+      'Dropbox-API-Arg': JSON.stringify({ path: chemin, mode, autorename: false, mute: true }),
       'Content-Type': 'application/octet-stream',
     },
     body: new Blob([contenu]),
@@ -224,33 +227,67 @@ async function ecrireFichier(contenu, rev) {
   throw erreur;
 }
 
-// --- Sauvegarde ---
+async function versionDistante() {
+  const reponse = await appeler(`${API}/2/files/get_metadata`, {
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: FICHIER_SYNC }),
+  });
+  if (!reponse.ok) throw (await erreurDe(reponse)).erreur;
+  return (await reponse.json()).rev;
+}
 
-const ESSAIS_MAX = 4;
+// --- Synchronisation ---
 
-// Un fichier qui ne vient pas de ce telephone est d'abord lu, et ses jours absents d'ici
-// sont recuperes. Un telephone vide n'ecrase donc jamais la sauvegarde.
-async function envoyerUneFois() {
-  const dernier = await lireReglage('dernierEnvoi');
-  let rev = dernier && dernier.rev;
+async function lireDistant() {
+  const fichier = await lireFichier(FICHIER_SYNC);
+  if (!fichier) return null;
+  let donnees;
+  try { donnees = JSON.parse(fichier.texte); } catch { donnees = null; }
+  if (!distantValide(donnees)) throw new ErreurDropbox('Fichier de synchronisation illisible dans Dropbox');
+  return { rev: fichier.rev, donnees };
+}
+
+// Premiere synchronisation : le CSV peut contenir des trajets envoyes par un autre appareil avec
+// une ancienne version. Sans date de modification connue, ils cedent devant toute autre version.
+async function lireAncienneSauvegarde() {
+  const fichier = await lireFichier(FICHIER_CSV);
+  if (!fichier) return { trajets: [], distances: [] };
+  const { trajets, distances, erreurs } = analyserCsv(fichier.texte);
+  if (erreurs.length) {
+    throw new ErreurDropbox('Le fichier velo-boulot.csv de Dropbox est illisible : renomme-le, puis r\u00E9essaie');
+  }
+  const dater = (ligne) => ({ ...ligne, modifie: 0, supprime: false });
+  return { trajets: trajets.map(dater), distances: distances.map(dater) };
+}
+
+const ESSAIS_MAX = 6;
+
+// Toujours dans cet ordre : lire, fusionner, puis envoyer. Une lecture en echec bloque l'envoi.
+async function synchroniserUneFois() {
   for (let essai = 0; essai < ESSAIS_MAX; essai++) {
-    if (!rev) {
-      const distant = await lireFichier();
-      if (distant && distant.erreurs.length) {
-        throw new ErreurDropbox('Le fichier velo-boulot.csv de Dropbox est illisible : renomme-le, puis r\u00E9essaie');
-      }
-      if (distant) await importer(distant.trajets, distant.distances);
-      rev = distant && distant.rev;
+    if (essai > 1) await new Promise((suite) => setTimeout(suite, 300 * essai * Math.random()));
+    const distant = await lireDistant();
+    const fusion = await fusionnerDansBase(distant ? distant.donnees : await lireAncienneSauvegarde());
+    if (!distant && !fusion.trajets.length && !fusion.distances.length) return;
+
+    let version = distant && distant.rev;
+    const contenu = JSON.stringify(fusion);
+    if (!distant || contenu !== JSON.stringify(distant.donnees)) {
+      await ecrireReglage('csvAFaire', true);
+      const mode = distant ? { '.tag': 'update', update: distant.rev } : { '.tag': 'add' };
+      version = await ecrireFichier(FICHIER_SYNC, contenu, mode);
+      if (!version) continue;
     }
-    const [trajets, distances] = await Promise.all([lireTout('trajets'), lireTout('distances')]);
-    if (!rev && !trajets.length && !distances.length) return;
-    const contenu = genererCsv(trajets, distances);
-    if (dernier && dernier.rev === rev && dernier.contenu === contenu) return;
-    rev = await ecrireFichier(contenu, rev);
-    if (rev) {
-      await ecrireReglage('dernierEnvoi', { rev, contenu, moment: Date.now() });
-      return;
+    if (await lireReglage('csvAFaire')) {
+      const actifs = (lignes) => lignes.filter((l) => !l.supprime);
+      const csv = genererCsv(actifs(fusion.trajets), actifs(fusion.distances));
+      await ecrireFichier(FICHIER_CSV, csv, { '.tag': 'overwrite' });
+      // Si un autre appareil a synchronise pendant ce temps, le CSV est peut-etre deja ancien.
+      if (await versionDistante() !== version) continue;
+      await ecrireReglage('csvAFaire', false);
     }
+    await ecrireReglage('derniereSynchro', Date.now());
+    return;
   }
   throw new ErreurDropbox('Dropbox est occup\u00E9');
 }
@@ -258,8 +295,8 @@ async function envoyerUneFois() {
 let enCours = null;
 let relancer = false;
 
-// Un seul envoi a la fois ; une saisie faite pendant l'envoi en relance un.
-export function envoyer() {
+// Une seule synchronisation a la fois ; une saisie faite pendant l'envoi en relance une.
+export function synchroniser() {
   if (enCours) {
     relancer = true;
     return enCours;
@@ -268,7 +305,7 @@ export function envoyer() {
     try {
       do {
         relancer = false;
-        await envoyerUneFois();
+        await synchroniserUneFois();
       } while (relancer);
     } finally {
       enCours = null;

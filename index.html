@@ -86,10 +86,13 @@
     </section>
 
     <section>
-      <h2>Sauvegarde automatique (Dropbox)</h2>
+      <h2>Synchronisation (Dropbox)</h2>
       <p id="compte-dropbox" hidden></p>
       <p id="etat-dropbox"></p>
-      <button type="button" id="deconnecter">D&eacute;connecter Dropbox</button>
+      <div id="dropbox-connecte" hidden>
+        <button type="button" id="synchroniser">Synchroniser maintenant</button>
+        <button type="button" id="deconnecter">D&eacute;connecter cet appareil</button>
+      </div>
       <div id="connexion">
         <button type="button" id="connecter">Connecter Dropbox</button>
         <details id="connexion-code">
